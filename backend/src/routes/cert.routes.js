@@ -129,11 +129,11 @@ router.post('/issue', authenticate, authorize(USER_ROLES.ISSUER, USER_ROLES.ADMI
       }
     }
 
-    const baseUrl = process.env.APP_BASE_URL || 'http://localhost:4000';
-    const verifyUrl = `${baseUrl}/api/cert/verify?token=${verificationToken}`;
+    const frontendOrigin = process.env.FRONTEND_ORIGIN || 'http://localhost:5173';
+    const verifyUrl = `${frontendOrigin}/verify?token=${verificationToken}`;
     
     // Generate enhanced QR with hash data
-    const qr = await generateCertificateQr(cert, verificationToken, baseUrl);
+    const qr = await generateCertificateQr(cert, verificationToken, frontendOrigin);
     
     // Generate student hash for additional verification
     const studentHash = generateStudentHash(input);

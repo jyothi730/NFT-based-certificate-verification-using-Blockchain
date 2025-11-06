@@ -5,9 +5,9 @@ export async function generateQrDataUrl(data) {
   return QRCode.toDataURL(data, { errorCorrectionLevel: 'M', margin: 1, width: 320 });
 }
 
-export async function generateCertificateQr(certificateData, verificationToken, baseUrl) {
-  // Create a direct URL that any QR scanner can access
-  const verifyUrl = `${baseUrl}/api/cert/verify?token=${verificationToken}`;
+export async function generateCertificateQr(certificateData, verificationToken, baseUrlOrFrontend) {
+  // Create a URL that opens the frontend verification page (works in any QR scanner)
+  const verifyUrl = `${baseUrlOrFrontend}/verify?token=${verificationToken}`;
   
   console.log('🔗 Generated verification URL:', verifyUrl);
   

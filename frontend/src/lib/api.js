@@ -35,6 +35,10 @@ export const CertApi = {
     const { data } = await api.get(`/api/cert/verify/by-id/${certificateId}`)
     return data
   },
+  async verifyByToken(token){
+    const { data } = await api.get(`/api/cert/verify`, { params: { token } })
+    return data
+  },
   async verifyQr(qrData){
     const { data } = await api.post('/api/cert/verify/qr', { qrData })
     return data

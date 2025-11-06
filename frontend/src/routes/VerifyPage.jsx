@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { CertApi } from '../lib/api.js'
 import { Scanner } from '@yudiel/react-qr-scanner'
 
@@ -19,11 +19,36 @@ export default function VerifyPage(){
   async function onScan(data){
     if(!data) return
     try{
-      const res = await CertApi.verifyQr(typeof data==='string'?data:JSON.stringify(data))
+      if(typeof data==='string'){
+        // If the QR is a URL with a token param, verify by token
+        try{
+          const url = new URL(data)
+          const token = url.searchParams.get('token')
+          if(token){
+            const res = await CertApi.verifyByToken(token)
+            setResult(res)
+            setShowScanner(false)
+            return
+          }
+        }catch{ /* not a URL, fall through */ }
+      }
+      const payload = typeof data==='string'?data:JSON.stringify(data)
+      const res = await CertApi.verifyQr(payload)
       setResult(res)
       setShowScanner(false)
     }catch(err){ setError('Invalid QR or verification failed') }
   }
+
+  useEffect(()=>{
+    const token = new URLSearchParams(window.location.search).get('token')
+    if(!token) return
+    ;(async()=>{
+      setVerifying(true); setError(''); setResult(null)
+      try{ const res = await CertApi.verifyByToken(token); setResult(res) }
+      catch(err){ setError('Verification failed') }
+      finally{ setVerifying(false) }
+    })()
+  },[])
 
   return (
     <div style={{maxWidth:720, margin:'0 auto'}}>
