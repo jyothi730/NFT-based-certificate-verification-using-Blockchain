@@ -1,6 +1,12 @@
 import { create } from 'zustand'
 import { ethers } from 'ethers'
 
+const SEPOLIA_RPC_URLS = [
+  'https://eth-sepolia.g.alchemy.com/v2/axC5cNwC9XCIxYFV1dEch',
+  'https://rpc.sepolia.org',
+  'https://eth-sepolia.public.blastapi.io'
+]
+
 const useWallet = create((set, get) => ({
   // Wallet state
   isConnected: false,
@@ -40,17 +46,23 @@ const useWallet = create((set, get) => ({
         method: 'eth_chainId'
       })
 
-      // Get balance
-      const balance = await window.ethereum.request({
-        method: 'eth_getBalance',
-        params: [address, 'latest']
-      })
+      // Get balance (don't fail full connection if RPC is temporarily unstable)
+      let parsedBalance = null
+      try {
+        const balance = await window.ethereum.request({
+          method: 'eth_getBalance',
+          params: [address, 'latest']
+        })
+        parsedBalance = parseInt(balance, 16) / Math.pow(10, 18)
+      } catch (balanceError) {
+        console.warn('Balance fetch failed during wallet connect:', balanceError?.message || balanceError)
+      }
 
       set({
         isConnected: true,
         address,
         chainId: parseInt(chainId, 16),
-        balance: parseInt(balance, 16) / Math.pow(10, 18), // Convert wei to ETH
+        balance: parsedBalance,
         isConnecting: false,
         error: null
       })
@@ -106,7 +118,7 @@ const useWallet = create((set, get) => ({
               {
                 chainId: '0xaa36a7', // 11155111 in hex
                 chainName: 'Sepolia',
-                rpcUrls: ['https://sepolia.infura.io/v3/77500932fa5142a88b06de9ac9a9c8c1'],
+                rpcUrls: SEPOLIA_RPC_URLS,
                 nativeCurrency: {
                   name: 'SepoliaETH',
                   symbol: 'SepoliaETH',
@@ -280,9 +292,14 @@ const useWallet = create((set, get) => ({
   // Get wallet status from server
   getWalletStatus: async () => {
     try {
+      const token = localStorage.getItem('certchain_token')
+      if (!token) {
+        return { walletAddress: null }
+      }
+
       const response = await fetch(`${import.meta.env.VITE_API_URL || 'http://localhost:4000'}/api/cert/wallet-status`, {
         headers: {
-          'Authorization': `Bearer ${localStorage.getItem('certchain_token')}`
+          'Authorization': `Bearer ${token}`
         }
       })
       

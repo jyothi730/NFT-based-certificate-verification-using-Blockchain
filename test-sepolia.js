@@ -18,7 +18,7 @@ dotenv.config({ path: './backend/.env' });
 
 const SEPOLIA_CONFIG = {
   name: 'Sepolia Testnet',
-  rpcUrl: process.env.CHAIN_RPC_URL || 'https://sepolia.infura.io/v3/77500932fa5142a88b06de9ac9a9c8c1',
+  rpcUrl: process.env.CHAIN_RPC_URL || 'https://rpc.sepolia.org',
   contractAddress: process.env.CONTRACT_ADDRESS || '0x5FbDB2315678afecb367f032d93F642f64180aa3',
   privateKey: process.env.WALLET_PRIVATE_KEY
 };

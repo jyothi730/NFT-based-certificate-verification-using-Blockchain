@@ -9,7 +9,7 @@ export default function IssuerCertificatesPage() {
   const [certificates, setCertificates] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [filter, setFilter] = useState('all') // all, valid, revoked, expired
+  const [filter, setFilter] = useState('all')
   const [revoking, setRevoking] = useState(null)
   const [revokeReason, setRevokeReason] = useState('')
   const [showRevokeModal, setShowRevokeModal] = useState(false)
@@ -17,11 +17,11 @@ export default function IssuerCertificatesPage() {
 
   useEffect(() => {
     if (!token) { navigate('/login') }
-    if (user && user.role !== 'issuer') { navigate('/dashboard') }
+    if (user && user.role !== 'issuer' && user.role !== 'admin') { navigate('/dashboard') }
   }, [token, user, navigate])
 
   useEffect(() => {
-    if (token && user && user.role === 'issuer') {
+    if (token && user && (user.role === 'issuer' || user.role === 'admin')) {
       fetchCertificates()
     }
   }, [token, user])
@@ -34,11 +34,11 @@ export default function IssuerCertificatesPage() {
           'Authorization': `Bearer ${token}`
         }
       })
-      
+
       if (!response.ok) {
         throw new Error('Failed to fetch certificates')
       }
-      
+
       const data = await response.json()
       setCertificates(data.certificates || [])
     } catch (err) {
@@ -59,12 +59,12 @@ export default function IssuerCertificatesPage() {
         },
         body: JSON.stringify({ reason })
       })
-      
+
       if (!response.ok) {
         throw new Error('Failed to revoke certificate')
       }
-      
-      await fetchCertificates() // Refresh the list
+
+      await fetchCertificates()
       setShowRevokeModal(false)
       setRevokeReason('')
       setSelectedCert(null)
@@ -100,6 +100,7 @@ export default function IssuerCertificatesPage() {
   const validCount = certificates.filter(cert => getCertificateStatus(cert) === 'valid').length
   const revokedCount = certificates.filter(cert => getCertificateStatus(cert) === 'revoked').length
   const expiredCount = certificates.filter(cert => getCertificateStatus(cert) === 'expired').length
+  const nftCount = certificates.filter(cert => cert.tokenId).length
 
   if (loading) {
     return (
@@ -129,11 +130,11 @@ export default function IssuerCertificatesPage() {
               gap: '8px'
             }}
           >
-            ← Back to Dashboard
+            Back to Dashboard
           </button>
         </div>
-        <h1 className="title">Issued Certificates</h1>
-        <p className="subtitle">Manage and monitor your issued certificates</p>
+        <h1 className="title">Issued NFT Certificates</h1>
+        <p className="subtitle">Manage and monitor your issued NFT certificates</p>
       </div>
 
       {error && (
@@ -142,11 +143,10 @@ export default function IssuerCertificatesPage() {
         </div>
       )}
 
-      {/* Stats Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '16px', marginBottom: '32px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: '16px', marginBottom: '32px' }}>
         <div className="card" style={{ textAlign: 'center', padding: '20px' }}>
           <div style={{ fontSize: '24px', fontWeight: 'bold', color: '#10b981' }}>{validCount}</div>
-          <div style={{ color: '#6b7280' }}>Valid Certificates</div>
+          <div style={{ color: '#6b7280' }}>Valid</div>
         </div>
         <div className="card" style={{ textAlign: 'center', padding: '20px' }}>
           <div style={{ fontSize: '24px', fontWeight: 'bold', color: '#ef4444' }}>{revokedCount}</div>
@@ -157,12 +157,15 @@ export default function IssuerCertificatesPage() {
           <div style={{ color: '#6b7280' }}>Expired</div>
         </div>
         <div className="card" style={{ textAlign: 'center', padding: '20px' }}>
+          <div style={{ fontSize: '24px', fontWeight: 'bold', color: '#8b5cf6' }}>{nftCount}</div>
+          <div style={{ color: '#6b7280' }}>NFTs Minted</div>
+        </div>
+        <div className="card" style={{ textAlign: 'center', padding: '20px' }}>
           <div style={{ fontSize: '24px', fontWeight: 'bold', color: '#6b7280' }}>{certificates.length}</div>
-          <div style={{ color: '#6b7280' }}>Total Issued</div>
+          <div style={{ color: '#6b7280' }}>Total</div>
         </div>
       </div>
 
-      {/* Filter Tabs */}
       <div style={{ display: 'flex', gap: '8px', marginBottom: '24px' }}>
         {[
           { key: 'all', label: 'All Certificates' },
@@ -187,12 +190,11 @@ export default function IssuerCertificatesPage() {
         ))}
       </div>
 
-      {/* Certificates Table */}
       <div className="card" style={{ padding: '0', overflow: 'hidden' }}>
         <div style={{ padding: '20px', borderBottom: '1px solid #e5e7eb' }}>
           <h3 style={{ margin: 0 }}>Certificate Management</h3>
         </div>
-        
+
         {filteredCertificates.length === 0 ? (
           <div style={{ padding: '40px', textAlign: 'center', color: '#6b7280' }}>
             No certificates found for the selected filter.
@@ -202,11 +204,11 @@ export default function IssuerCertificatesPage() {
             <table style={{ width: '100%', borderCollapse: 'collapse' }}>
               <thead>
                 <tr style={{ background: '#f8fafc' }}>
+                  <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #e5e7eb' }}>Token ID</th>
                   <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #e5e7eb' }}>Certificate ID</th>
                   <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #e5e7eb' }}>Recipient</th>
                   <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #e5e7eb' }}>Course</th>
                   <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #e5e7eb' }}>Issued On</th>
-                  <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #e5e7eb' }}>Valid Until</th>
                   <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #e5e7eb' }}>Status</th>
                   <th style={{ padding: '12px', textAlign: 'left', borderBottom: '1px solid #e5e7eb' }}>Actions</th>
                 </tr>
@@ -216,24 +218,37 @@ export default function IssuerCertificatesPage() {
                   const status = getCertificateStatus(cert)
                   return (
                     <tr key={cert._id} style={{ borderBottom: '1px solid #f3f4f6' }}>
-                      <td style={{ padding: '12px', fontFamily: 'monospace' }}>{cert.certificateId}</td>
+                      <td style={{ padding: '12px' }}>
+                        {cert.tokenId ? (
+                          <span style={{
+                            padding: '4px 8px',
+                            borderRadius: '4px',
+                            fontSize: '12px',
+                            fontWeight: '600',
+                            background: '#f5f3ff',
+                            color: '#6d28d9'
+                          }}>
+                            #{cert.tokenId}
+                          </span>
+                        ) : (
+                          <span style={{ color: '#9ca3af', fontSize: '12px' }}>—</span>
+                        )}
+                      </td>
+                      <td style={{ padding: '12px', fontFamily: 'monospace', fontSize: '12px' }}>{cert.certificateId}</td>
                       <td style={{ padding: '12px' }}>{cert.recipientName}</td>
                       <td style={{ padding: '12px' }}>{cert.courseName}</td>
                       <td style={{ padding: '12px' }}>{new Date(cert.issuedOn).toLocaleDateString()}</td>
-                      <td style={{ padding: '12px' }}>
-                        {cert.validUntil ? new Date(cert.validUntil).toLocaleDateString() : 'Never'}
-                      </td>
                       <td style={{ padding: '12px' }}>
                         <span style={{
                           padding: '4px 8px',
                           borderRadius: '4px',
                           fontSize: '12px',
                           fontWeight: '500',
-                          background: status === 'valid' ? '#d1fae5' : 
-                                     status === 'revoked' ? '#fee2e2' : 
+                          background: status === 'valid' ? '#d1fae5' :
+                                     status === 'revoked' ? '#fee2e2' :
                                      status === 'expired' ? '#fef3c7' : '#f3f4f6',
-                          color: status === 'valid' ? '#065f46' : 
-                                 status === 'revoked' ? '#991b1b' : 
+                          color: status === 'valid' ? '#065f46' :
+                                 status === 'revoked' ? '#991b1b' :
                                  status === 'expired' ? '#92400e' : '#374151'
                         }}>
                           {status.toUpperCase()}
@@ -242,7 +257,12 @@ export default function IssuerCertificatesPage() {
                       <td style={{ padding: '12px' }}>
                         <div style={{ display: 'flex', gap: '8px' }}>
                           <button
-                            onClick={() => window.open(`http://localhost:5173/verify?cert=${cert.certificateId}`, '_blank')}
+                            onClick={() => {
+                              const url = cert.tokenId
+                                ? `${window.location.origin}/verify?tokenId=${cert.tokenId}`
+                                : `${window.location.origin}/verify?cert=${cert.certificateId}`
+                              window.open(url, '_blank')
+                            }}
                             style={{
                               padding: '6px 12px',
                               background: '#3b82f6',
@@ -255,6 +275,25 @@ export default function IssuerCertificatesPage() {
                           >
                             View
                           </button>
+                          {cert.blockchainTxHash && (
+                            <a
+                              href={`https://sepolia.etherscan.io/tx/${cert.blockchainTxHash}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              style={{
+                                padding: '6px 12px',
+                                background: '#8b5cf6',
+                                color: 'white',
+                                border: 'none',
+                                borderRadius: '4px',
+                                fontSize: '12px',
+                                textDecoration: 'none',
+                                display: 'inline-block'
+                              }}
+                            >
+                              Tx
+                            </a>
+                          )}
                           {status === 'valid' && (
                             <button
                               onClick={() => openRevokeModal(cert)}
@@ -282,7 +321,6 @@ export default function IssuerCertificatesPage() {
         )}
       </div>
 
-      {/* Revoke Modal */}
       {showRevokeModal && selectedCert && (
         <div style={{
           position: 'fixed',
@@ -299,7 +337,8 @@ export default function IssuerCertificatesPage() {
           <div className="card" style={{ maxWidth: '500px', width: '90%', padding: '24px' }}>
             <h3 style={{ margin: '0 0 16px 0' }}>Revoke Certificate</h3>
             <p style={{ margin: '0 0 16px 0', color: '#6b7280' }}>
-              Are you sure you want to revoke certificate <strong>{selectedCert.certificateId}</strong>?
+              Are you sure you want to revoke certificate <strong>{selectedCert.certificateId}</strong>
+              {selectedCert.tokenId && <span> (NFT #{selectedCert.tokenId})</span>}?
             </p>
             <div className="field">
               <label>Reason for revocation</label>

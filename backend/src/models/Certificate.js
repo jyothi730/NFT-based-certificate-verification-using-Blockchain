@@ -19,11 +19,12 @@ const certificateSchema = new mongoose.Schema(
     verificationToken: { type: String, index: true },
     studentHash: { type: String, index: true },
     ipfsHash: { type: String, index: true },
+    // NFT-specific fields
+    tokenId: { type: String, index: true },
+    contractAddress: { type: String },
+    nftMinted: { type: Boolean, default: false },
   },
   { timestamps: true }
 );
 
 export const Certificate = mongoose.model('Certificate', certificateSchema);
-
-
-

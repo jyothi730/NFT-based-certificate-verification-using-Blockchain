@@ -35,6 +35,10 @@ export const CertApi = {
     const { data } = await api.get(`/api/cert/verify/by-id/${certificateId}`)
     return data
   },
+  async verifyByTokenId(tokenId){
+    const { data } = await api.get(`/api/cert/verify/by-token-id/${tokenId}`)
+    return data
+  },
   async verifyByToken(token){
     const { data } = await api.get(`/api/cert/verify`, { params: { token } })
     return data
@@ -42,8 +46,11 @@ export const CertApi = {
   async verifyQr(qrData){
     const { data } = await api.post('/api/cert/verify/qr', { qrData })
     return data
+  },
+  async getContractInfo(){
+    const { data } = await api.get('/api/cert/contract/info')
+    return data
   }
 }
 
 export default api
-
