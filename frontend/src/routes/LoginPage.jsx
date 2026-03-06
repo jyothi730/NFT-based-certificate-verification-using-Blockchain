@@ -1,84 +1,88 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import useAuth from '../state/useAuth.js'
+import useWallet from '../state/useWallet.js'
 import { AuthApi } from '../lib/api.js'
 
-export default function LoginPage(){
-  const [email,setEmail]=useState('')
-  const [password,setPassword]=useState('')
-  const [loading,setLoading]=useState(false)
-  const [error,setError]=useState('')
+export default function LoginPage() {
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
   const navigate = useNavigate()
-  const { user, setAuth } = useAuth()
+  const { setAuth } = useAuth()
+  const { connectWallet, address, isConnected, switchToSepolia } = useWallet()
 
-  useEffect(()=>{ 
-    if(user) {
-      if(user.role === 'admin') {
-        navigate('/admin')
-      } else {
-        navigate('/dashboard')
-      }
-    }
-  },[user,navigate])
-
-  async function onSubmit(e){
-    e.preventDefault()
-    setLoading(true); setError('')
+  async function handleConnectAndLogin() {
+    setLoading(true)
+    setError('')
     try {
-      const res = await AuthApi.login(email,password)
-      setAuth({ token: res.token, user: res.user })
-      if(res.user.role === 'admin') {
-        navigate('/admin')
+      await connectWallet()
+      await switchToSepolia()
+    } catch (err) {
+      setError(err.message || 'Failed to connect wallet')
+      setLoading(false)
+      return
+    }
+    setLoading(false)
+  }
+
+  async function handleCheckAndLogin() {
+    if (!isConnected || !address) {
+      setError('Please connect MetaMask first')
+      return
+    }
+    setLoading(true)
+    setError('')
+    try {
+      const status = await AuthApi.getIssuerStatus(address)
+      if (status.isIssuer || status.isOwner) {
+        setAuth({
+          address,
+          isIssuer: status.isIssuer,
+          isOwner: status.isOwner,
+        })
+        if (status.isOwner) navigate('/admin')
+        else navigate('/dashboard')
       } else {
-        navigate('/dashboard')
+        setError('This wallet is not an authorized issuer. Contact the contract owner to get authorized.')
       }
-    } catch(err){
-      setError(err.response?.data?.message || 'Login failed')
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to verify issuer status')
     } finally {
       setLoading(false)
     }
   }
 
   return (
-    <div style={{maxWidth:520, margin:'0 auto'}}>
-      <h1 className="title">CertChain</h1>
-      <p className="subtitle">Admin/Issuer Login</p>
-      <div className="card">
-        <div style={{display:'flex',gap:12,marginBottom:16}}>
-          <button className="btn" style={{background:'#e5e7eb',color:'#111827'}}>Login</button>
-          <button 
-            className="btn" 
-            style={{background:'#f3f4f6',color:'#6b7280'}}
-            onClick={() => navigate('/signup')}
-          >
-            Sign Up
-          </button>
-        </div>
-        <form onSubmit={onSubmit}>
-          <div className="field">
-            <label>Email</label>
-            <input placeholder="Enter your email" value={email} onChange={e=>setEmail(e.target.value)} />
+    <div className="page-enter" style={{ maxWidth: 480, margin: '0 auto' }}>
+      <h1 className="title">Sign in</h1>
+      <p className="subtitle">Connect MetaMask to sign in as an issuer or admin</p>
+
+      <div className="card card-stagger-1">
+        {!isConnected ? (
+          <>
+            <p style={{ marginBottom: 20, color: 'var(--text-muted)', lineHeight: 1.5 }}>
+              Connect your wallet. Only authorized issuers and the contract owner can access the dashboard.
+            </p>
+            <button type="button" className="btn" onClick={handleConnectAndLogin} disabled={loading}>
+              {loading ? <span className="loading-dots">Connecting…</span> : 'Connect MetaMask'}
+            </button>
+          </>
+        ) : (
+          <>
+            <p style={{ marginBottom: 20 }}>
+              Connected: <strong style={{ color: 'var(--accent)' }}>{address?.slice(0, 6)}…{address?.slice(-4)}</strong>
+            </p>
+            <button type="button" className="btn secondary" onClick={handleCheckAndLogin} disabled={loading}>
+              {loading ? <span className="loading-dots">Checking…</span> : 'Sign in as Issuer / Admin'}
+            </button>
+          </>
+        )}
+        {error && (
+          <div className="badge status invalid" style={{ marginTop: 16 }}>
+            {error}
           </div>
-          <div className="field">
-            <label>Password</label>
-            <input type="password" placeholder="Enter your password" value={password} onChange={e=>setPassword(e.target.value)} />
-          </div>
-          {error && <div className="badge status invalid" style={{marginBottom:12}}>{error}</div>}
-          <button className="btn" disabled={loading}>{loading?'Logging in...':'Login'}</button>
-        </form>
-        <div style={{marginTop:16,color:'#6b7280',fontSize:14}}>
-          <div><strong>Demo credentials:</strong></div>
-          <div style={{marginTop:8}}>
-            <div><strong>Admin:</strong> admin@example.com / admin123</div>
-            <div style={{color:'#9ca3af',fontSize:12}}>→ Access to Admin Dashboard (User Management)</div>
-          </div>
-          <div style={{marginTop:8}}>
-            <div><strong>Issuer:</strong> charan33official@gmail.com / [your password]</div>
-            <div style={{color:'#9ca3af',fontSize:12}}>→ Access to Issuer Dashboard (Certificate Issuance)</div>
-          </div>
-        </div>
+        )}
       </div>
     </div>
   )
 }
-

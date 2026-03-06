@@ -5,7 +5,7 @@
   "main": "index.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
-    "compile": "hardhat compile",
+    "compile": "hardhat compile && node scripts/copy-abi.js",
     "deploy": "hardhat run scripts/deploy.js --network sepolia",
     "deploy:nft": "hardhat run scripts/deploy-nft.js --network sepolia",
     "deploy:nft:local": "hardhat run scripts/deploy-nft.js --network localhost",

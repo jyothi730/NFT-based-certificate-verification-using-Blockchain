@@ -6,146 +6,145 @@ import "@openzeppelin/contracts/token/ERC721/extensions/ERC721URIStorage.sol";
 import "@openzeppelin/contracts/access/Ownable.sol";
 
 contract CertificateNFT is ERC721, ERC721URIStorage, Ownable {
-
     uint256 private _tokenIdCounter;
 
     struct Certificate {
-        string ipfsHash;
+        bytes32 certificateHash;
+        string ipfsCID;
+        address student;
+        address issuer;
+        uint256 issueDate;
         bool revoked;
-        uint256 validFrom;
-        uint256 validUntil;
-        string holderName;
-        string courseName;
-        string revokeReason;
     }
 
-    mapping(uint256 => Certificate) private certificates;
+    mapping(uint256 => Certificate) public certificates;
+    mapping(address => bool) public authorizedIssuers;
 
-    event CertificateMinted(
+    event IssuerAuthorized(address indexed issuer);
+    event IssuerRevoked(address indexed issuer);
+    event CertificateIssued(
         uint256 indexed tokenId,
         address indexed student,
-        string ipfsHash,
-        string holderName,
-        string courseName,
-        uint256 validFrom,
-        uint256 validUntil
+        address indexed issuer,
+        bytes32 certificateHash,
+        string ipfsCID
     );
+    event CertificateRevoked(uint256 indexed tokenId);
 
-    event CertificateRevoked(
-        uint256 indexed tokenId,
-        string reason
-    );
+    modifier onlyAuthorizedIssuer() {
+        require(authorizedIssuers[msg.sender], "Not authorized issuer");
+        _;
+    }
 
     constructor() ERC721("AcademicCertificate", "ACERT") Ownable(msg.sender) {
         _tokenIdCounter = 1;
+        authorizedIssuers[msg.sender] = true;
+        emit IssuerAuthorized(msg.sender);
     }
 
-    function mintCertificate(
-        address student,
-        string memory ipfsHash,
-        string memory holderName,
-        string memory courseName,
-        uint256 validUntil
-    ) public onlyOwner returns (uint256) {
+    function authorizeIssuer(address issuer) external onlyOwner {
+        authorizedIssuers[issuer] = true;
+        emit IssuerAuthorized(issuer);
+    }
 
+    function revokeIssuer(address issuer) external onlyOwner {
+        authorizedIssuers[issuer] = false;
+        emit IssuerRevoked(issuer);
+    }
+
+    function issueCertificate(
+        address student,
+        bytes32 certificateHash,
+        string memory ipfsCID
+    ) external onlyAuthorizedIssuer returns (uint256) {
         require(student != address(0), "Invalid student address");
+        require(certificateHash != bytes32(0), "Invalid certificate hash");
+        require(bytes(ipfsCID).length > 0, "Invalid IPFS CID");
 
         uint256 tokenId = _tokenIdCounter;
         _tokenIdCounter++;
 
         _safeMint(student, tokenId);
 
-        string memory metadataURI = string(
-            abi.encodePacked("ipfs://", ipfsHash)
-        );
-
+        string memory metadataURI = string(abi.encodePacked("ipfs://", ipfsCID));
         _setTokenURI(tokenId, metadataURI);
 
         certificates[tokenId] = Certificate({
-            ipfsHash: ipfsHash,
-            revoked: false,
-            validFrom: block.timestamp,
-            validUntil: validUntil,
-            holderName: holderName,
-            courseName: courseName,
-            revokeReason: ""
+            certificateHash: certificateHash,
+            ipfsCID: ipfsCID,
+            student: student,
+            issuer: msg.sender,
+            issueDate: block.timestamp,
+            revoked: false
         });
 
-        emit CertificateMinted(
-            tokenId,
-            student,
-            ipfsHash,
-            holderName,
-            courseName,
-            block.timestamp,
-            validUntil
-        );
+        emit CertificateIssued(tokenId, student, msg.sender, certificateHash, ipfsCID);
 
         return tokenId;
     }
 
-    function revokeCertificate(uint256 tokenId, string memory reason) public onlyOwner {
-
+    function revokeCertificate(uint256 tokenId) external {
         require(_ownerOf(tokenId) != address(0), "Certificate does not exist");
-        require(!certificates[tokenId].revoked, "Already revoked");
+        Certificate storage cert = certificates[tokenId];
+        require(cert.issuer == msg.sender, "Only the issuer can revoke this certificate");
+        require(!cert.revoked, "Certificate already revoked");
 
-        certificates[tokenId].revoked = true;
-        certificates[tokenId].revokeReason = reason;
-
-        emit CertificateRevoked(tokenId, reason);
+        cert.revoked = true;
+        emit CertificateRevoked(tokenId);
     }
 
     function getCertificate(uint256 tokenId)
         public
         view
         returns (
-            string memory ipfsHash,
-            bool revoked,
-            uint256 validFrom,
-            uint256 validUntil,
-            string memory holderName,
-            string memory courseName,
-            string memory revokeReason,
-            address ownerAddress
+            bytes32 certificateHash,
+            string memory ipfsCID,
+            address student,
+            address issuer,
+            uint256 issueDate,
+            bool revoked
         )
     {
         require(_ownerOf(tokenId) != address(0), "Certificate does not exist");
-
-        Certificate memory cert = certificates[tokenId];
-
+        Certificate storage cert = certificates[tokenId];
         return (
-            cert.ipfsHash,
-            cert.revoked,
-            cert.validFrom,
-            cert.validUntil,
-            cert.holderName,
-            cert.courseName,
-            cert.revokeReason,
-            ownerOf(tokenId)
+            cert.certificateHash,
+            cert.ipfsCID,
+            cert.student,
+            cert.issuer,
+            cert.issueDate,
+            cert.revoked
         );
     }
 
     function isValid(uint256 tokenId) public view returns (bool) {
-
-        if (_ownerOf(tokenId) == address(0)) {
-            return false;
-        }
-
-        Certificate memory cert = certificates[tokenId];
-
-        if (cert.revoked) {
-            return false;
-        }
-
-        if (cert.validUntil != 0 && block.timestamp > cert.validUntil) {
-            return false;
-        }
-
-        return true;
+        if (_ownerOf(tokenId) == address(0)) return false;
+        return !certificates[tokenId].revoked;
     }
 
     function getTotalMinted() public view returns (uint256) {
         return _tokenIdCounter - 1;
+    }
+
+    // --- Soulbound: disable transfers (OZ 5: _update(to, tokenId, auth)) ---
+    function _update(address to, uint256 tokenId, address auth)
+        internal
+        override(ERC721, ERC721URIStorage)
+        returns (address)
+    {
+        address from = _ownerOf(tokenId);
+        if (from != address(0)) {
+            revert("Certificates are non-transferable (Soulbound)");
+        }
+        return super._update(to, tokenId, auth);
+    }
+
+    function approve(address to, uint256 tokenId) public override(ERC721, IERC721) {
+        revert("Certificates are non-transferable (Soulbound)");
+    }
+
+    function setApprovalForAll(address operator, bool approved) public override(ERC721, IERC721) {
+        revert("Certificates are non-transferable (Soulbound)");
     }
 
     function tokenURI(uint256 tokenId)

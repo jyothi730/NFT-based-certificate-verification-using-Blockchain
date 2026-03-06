@@ -1,328 +1,184 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { ethers } from 'ethers'
 import useAuth from '../state/useAuth.js'
 import useWallet from '../state/useWallet.js'
-import { CertApi, AuthApi } from '../lib/api.js'
+import { ipfsUploadFile } from '../lib/api.js'
+import { sha256Hex } from '../lib/hash.js'
+import { issueCertificateTx, revokeCertificateTx, hashToBytes32 } from '../lib/contract.js'
+import QRCode from 'qrcode'
 
-export default function DashboardPage(){
-
-  const { token, user, setAuth } = useAuth()
-
-  // remove unused variables
-  const { isConnected, address } = useWallet()
-
+export default function DashboardPage() {
+  const { address, isIssuer, isOwner } = useAuth()
+  const { isConnected, connectWallet, switchToSepolia } = useWallet()
   const navigate = useNavigate()
 
-  const [form, setForm] = useState({
-    certificateId: '',
-    recipientName: '',
-    recipientEmail: '',
-    recipientWalletAddress: '',
-    courseName: '',
-    issuedOn: new Date().toISOString().slice(0,10),
-    validUntil: '',
-  })
+  const [studentWallet, setStudentWallet] = useState('')
+  const [certFile, setCertFile] = useState(null)
+  const [submitting, setSubmitting] = useState(false)
+  const [result, setResult] = useState(null)
+  const [error, setError] = useState('')
+  const [revokeTokenId, setRevokeTokenId] = useState('')
+  const [revoking, setRevoking] = useState(false)
+  const [revokeMsg, setRevokeMsg] = useState('')
 
-  const [submitting,setSubmitting]=useState(false)
-  const [result,setResult]=useState(null)
-  const [error,setError]=useState('')
-  const [activeTab, setActiveTab] = useState('issue')
-
-  useEffect(()=>{
-    if(!token){
+  useEffect(() => {
+    if (!address) {
       navigate('/login')
       return
     }
-
-    if(user && user.role === 'ADMIN'){
-      navigate('/admin')
+    if (!isIssuer && !isOwner) {
+      navigate('/login')
+      return
     }
+  }, [address, isIssuer, isOwner, navigate])
 
-  },[token,user,navigate])
-
-
-  useEffect(()=>{
-
-    async function fetchMe(){
-
-      if(token && !user){
-        try{
-
-          const res = await AuthApi.me()
-
-          setAuth({
-            token,
-            user:{
-              id: res.user.sub,
-              role: res.user.role,
-              email: res.user.email,
-              name: res.user.email.split('@')[0]
-            }
-          })
-
-        }catch(err){
-          console.error("Failed to fetch user",err)
-        }
-      }
-
+  useEffect(() => {
+    if (address && !isConnected) {
+      connectWallet().catch(console.error)
     }
+  }, [address, isConnected, connectWallet])
 
-    fetchMe()
-
-  },[token,user,setAuth])
-
-
-  function updateField(e){
-
-    const { name, value } = e.target
-
-    setForm(prev => ({
-      ...prev,
-      [name]: value
-    }))
-
-  }
-
-
-  async function onSubmit(e){
-
+  async function handleSubmit(e) {
     e.preventDefault()
-
     setSubmitting(true)
     setError('')
     setResult(null)
-
-    try{
-
-      const payload = {
-
-        certificateId: form.certificateId.trim(),
-        recipientName: form.recipientName.trim(),
-        recipientEmail: form.recipientEmail.trim() || undefined,
-        recipientWalletAddress: form.recipientWalletAddress.trim() || undefined,
-        courseName: form.courseName.trim(),
-        issuedOn: form.issuedOn,
-        validUntil: form.validUntil || undefined,
-
-      }
-
-      console.log('Issuing certificate with wallet:', payload.recipientWalletAddress)
-
-      const res = await CertApi.issue(payload)
-
-      setResult(res)
-
-    }catch(err){
-
-      setError(err?.response?.data?.message || 'Failed to issue certificate')
-
-    }finally{
-
+    try {
+      if (!certFile) throw new Error('Please select a certificate file')
+      if (!studentWallet || !ethers.isAddress(studentWallet)) throw new Error('Please enter a valid student wallet address')
+      await switchToSepolia()
+      const hashHex = await sha256Hex(certFile)
+      const certificateHashBytes32 = hashToBytes32(hashHex)
+      const { cid } = await ipfsUploadFile(certFile)
+      if (!cid) throw new Error('IPFS upload failed')
+      const provider = new ethers.BrowserProvider(window.ethereum)
+      const signer = await provider.getSigner()
+      const tokenId = await issueCertificateTx(signer, studentWallet, certificateHashBytes32, cid)
+      if (!tokenId) throw new Error('Issue succeeded but token ID not found')
+      const origin = window.location.origin
+      const verifyUrl = `${origin}/verify?tokenId=${tokenId}`
+      const qrDataUrl = await QRCode.toDataURL(verifyUrl, { errorCorrectionLevel: 'H', margin: 2, width: 280 })
+      setResult({ tokenId, verifyUrl, qrDataUrl, cid })
+    } catch (err) {
+      setError(err.message || 'Failed to issue certificate')
+    } finally {
       setSubmitting(false)
-
     }
-
   }
 
+  async function handleRevoke(e) {
+    e.preventDefault()
+    const id = revokeTokenId.trim()
+    if (!id) return
+    setRevoking(true)
+    setRevokeMsg('')
+    setError('')
+    try {
+      await switchToSepolia()
+      const provider = new ethers.BrowserProvider(window.ethereum)
+      const signer = await provider.getSigner()
+      await revokeCertificateTx(signer, id)
+      setRevokeMsg(`Certificate #${id} revoked.`)
+      setRevokeTokenId('')
+    } catch (err) {
+      setError(err.message || 'Revoke failed')
+    } finally {
+      setRevoking(false)
+    }
+  }
+
+  if (!address) return null
 
   return (
-
-    <div>
-
+    <div className="page-enter">
       <h1 className="title">Issuer Dashboard</h1>
-      <p className="subtitle">Issue and manage blockchain NFT certificates</p>
+      <p className="subtitle">Issue Soulbound NFT certificates (blockchain + IPFS only)</p>
 
+      <div className="grid two">
+        <div className="card card-stagger-1">
+          <h3>Issue certificate</h3>
+          <div
+            className="badge"
+            style={{
+              marginBottom: 18,
+              background: isConnected ? 'var(--success-dim)' : 'var(--warn-dim)',
+              color: isConnected ? 'var(--success)' : 'var(--warn)',
+            }}
+          >
+            {isConnected && address ? `Connected: ${address.slice(0, 6)}…${address.slice(-4)}` : 'MetaMask not connected'}
+          </div>
 
-      <div style={{ display:'flex', gap:'8px', marginBottom:'24px' }}>
-
-        <button
-          onClick={()=>setActiveTab('issue')}
-          style={{
-            padding:'8px 16px',
-            border:'1px solid #d1d5db',
-            borderRadius:'6px',
-            background: activeTab==='issue' ? '#3b82f6' : 'white',
-            color: activeTab==='issue' ? 'white' : '#374151',
-            cursor:'pointer'
-          }}
-        >
-          Issue Certificate
-        </button>
-
-        <button
-          onClick={()=>setActiveTab('certificates')}
-          style={{
-            padding:'8px 16px',
-            border:'1px solid #d1d5db',
-            borderRadius:'6px',
-            background: activeTab==='certificates' ? '#3b82f6' : 'white',
-            color: activeTab==='certificates' ? 'white' : '#374151',
-            cursor:'pointer'
-          }}
-        >
-          View Certificates
-        </button>
-
-      </div>
-
-
-
-      {activeTab === 'issue' && (
-
-        <div className="grid two">
-
-          <div className="card">
-
-            <h3>Issue New NFT Certificate</h3>
-
-            <div style={{
-              padding:'12px',
-              marginBottom:'16px',
-              borderRadius:'8px',
-              backgroundColor: isConnected ? '#f0f9ff' : '#fef3c7',
-              border:`1px solid ${isConnected ? '#0ea5e9' : '#f59e0b'}`
-            }}>
-
-              <div style={{ display:'flex', alignItems:'center', gap:'8px' }}>
-
-                <div style={{
-                  width:'8px',
-                  height:'8px',
-                  borderRadius:'50%',
-                  backgroundColor: isConnected ? '#10b981' : '#f59e0b'
-                }} />
-
-                <span style={{ fontWeight:'500', color: isConnected ? '#0c4a6e' : '#92400e' }}>
-                  {isConnected && address
-                    ? `Connected to ${address.slice(0,6)}...${address.slice(-4)}`
-                    : 'MetaMask not connected'}
-                </span>
-
-              </div>
-
+          <form onSubmit={handleSubmit}>
+            <div className="field">
+              <label>Student wallet address</label>
+              <input
+                value={studentWallet}
+                onChange={(e) => setStudentWallet(e.target.value.trim())}
+                placeholder="0x..."
+                required
+              />
             </div>
+            <div className="field">
+              <label>Certificate file (PDF, image, etc.)</label>
+              <input
+                type="file"
+                accept="*/*"
+                onChange={(e) => setCertFile(e.target.files?.[0] || null)}
+                required
+              />
+            </div>
+            {error && <div className="badge status invalid" style={{ marginBottom: 12 }}>{error}</div>}
+            <button type="submit" className="btn" disabled={submitting}>
+              {submitting ? <span className="loading-dots">Issuing…</span> : 'Issue certificate'}
+            </button>
+          </form>
 
+          <div style={{ marginTop: 28, paddingTop: 24, borderTop: '1px solid var(--border)' }}>
+            <h4>Revoke certificate</h4>
+            <p style={{ color: 'var(--text-muted)', fontSize: 13, marginBottom: 12 }}>
+              Only the issuer who issued the certificate can revoke it.
+            </p>
+            <form onSubmit={handleRevoke} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+              <input
+                value={revokeTokenId}
+                onChange={(e) => setRevokeTokenId(e.target.value)}
+                placeholder="Token ID"
+                style={{ width: 120 }}
+              />
+              <button type="submit" className="btn btn-danger" disabled={revoking}>
+                {revoking ? 'Revoking…' : 'Revoke'}
+              </button>
+            </form>
+            {revokeMsg && <div className="badge status valid" style={{ marginTop: 10 }}>{revokeMsg}</div>}
+          </div>
+        </div>
 
-
-            <form onSubmit={onSubmit}>
-
-              <div className="field">
-                <label>Student Name</label>
-                <input name="recipientName" value={form.recipientName} onChange={updateField} required />
-              </div>
-
-              <div className="field">
-                <label>Course</label>
-                <input name="courseName" value={form.courseName} onChange={updateField} required />
-              </div>
-
-              <div className="field">
-                <label>Date of Issue</label>
-                <input type="date" name="issuedOn" value={form.issuedOn} onChange={updateField} required />
-              </div>
-
-              <div className="field">
-                <label>Valid Until</label>
-                <input type="date" name="validUntil" value={form.validUntil} onChange={updateField} />
-              </div>
-
-              <div className="field">
-                <label>Certificate ID</label>
-                <input name="certificateId" value={form.certificateId} onChange={updateField} required />
-              </div>
-
-              <div className="field">
-                <label>Recipient Email</label>
-                <input name="recipientEmail" type="email" value={form.recipientEmail} onChange={updateField} />
-              </div>
-
-              <div className="field">
-                <label>Recipient Wallet Address</label>
-                <input name="recipientWalletAddress" value={form.recipientWalletAddress} onChange={updateField} />
-              </div>
-
-
-              {error && (
-                <div className="badge status invalid" style={{marginBottom:12}}>
-                  {error}
+        <div className="card card-stagger-2">
+          <h3>Result</h3>
+          {!result && (
+            <p style={{ color: 'var(--text-muted)', margin: 0 }}>
+              Upload a certificate file and enter the student wallet. The QR code will appear here after issuing.
+            </p>
+          )}
+          {result && (
+            <div className="result-status">
+              <div className="badge status valid" style={{ marginBottom: 16 }}>Issued</div>
+              <div style={{ marginBottom: 8 }}><strong>Token ID</strong> {result.tokenId}</div>
+              <div style={{ marginBottom: 12, wordBreak: 'break-all' }}><strong>IPFS CID</strong> {result.cid}</div>
+              <a href={result.verifyUrl} target="_blank" rel="noreferrer" className="result-link">
+                Open verification link →
+              </a>
+              {result.qrDataUrl && (
+                <div className="qr-wrap">
+                  <img src={result.qrDataUrl} alt="QR Code" width={200} height={200} />
+                  <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 10, marginBottom: 0 }}>Scan to verify</p>
                 </div>
               )}
-
-              <button className="btn" disabled={submitting}>
-                {submitting ? 'Minting NFT...' : 'Issue Certificate as NFT'}
-              </button>
-
-            </form>
-
-          </div>
-
-
-
-          <div className="card">
-
-            <h3>Result</h3>
-
-            {!result && (
-              <p style={{color:'#6b7280'}}>
-                Issue a certificate to see NFT details and QR code here.
-              </p>
-            )}
-
-            {result && (
-
-              <div>
-
-                {result.qr && (
-                  <img
-                    src={result.qr}
-                    alt="Certificate QR"
-                    style={{
-                      width:200,
-                      height:200,
-                      background:'#fff',
-                      padding:8,
-                      borderRadius:12
-                    }}
-                  />
-                )}
-
-                <div style={{marginTop:12}}>
-                  <b>Verify URL:</b>{' '}
-                  <a href={result.verifyUrl} target="_blank" rel="noreferrer">Open</a>
-                </div>
-
-                <div><b>IPFS Hash:</b> {result.ipfsHash}</div>
-                <div><b>Token ID:</b> {result.tokenId}</div>
-
-              </div>
-
-            )}
-
-          </div>
-
+            </div>
+          )}
         </div>
-
-      )}
-
-
-
-      {activeTab === 'certificates' && (
-
-        <div>
-
-          <button
-            onClick={()=>navigate('/issuer-certificates')}
-            className="btn"
-          >
-            View All Certificates
-          </button>
-
-        </div>
-
-      )}
-
+      </div>
     </div>
-
   )
-
 }
