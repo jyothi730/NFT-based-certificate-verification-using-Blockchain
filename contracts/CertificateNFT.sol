@@ -6,6 +6,7 @@ import "@openzeppelin/contracts/token/ERC721/extensions/ERC721URIStorage.sol";
 import "@openzeppelin/contracts/access/Ownable.sol";
 
 contract CertificateNFT is ERC721, ERC721URIStorage, Ownable {
+
     uint256 private _tokenIdCounter;
 
     struct Certificate {
@@ -18,7 +19,7 @@ contract CertificateNFT is ERC721, ERC721URIStorage, Ownable {
         string revokeReason;
     }
 
-    mapping(uint256 => Certificate) private _certificates;
+    mapping(uint256 => Certificate) private certificates;
 
     event CertificateMinted(
         uint256 indexed tokenId,
@@ -46,15 +47,21 @@ contract CertificateNFT is ERC721, ERC721URIStorage, Ownable {
         string memory courseName,
         uint256 validUntil
     ) public onlyOwner returns (uint256) {
+
+        require(student != address(0), "Invalid student address");
+
         uint256 tokenId = _tokenIdCounter;
         _tokenIdCounter++;
 
         _safeMint(student, tokenId);
 
-        string memory tokenURI = string(abi.encodePacked("ipfs://", ipfsHash));
-        _setTokenURI(tokenId, tokenURI);
+        string memory metadataURI = string(
+            abi.encodePacked("ipfs://", ipfsHash)
+        );
 
-        _certificates[tokenId] = Certificate({
+        _setTokenURI(tokenId, metadataURI);
+
+        certificates[tokenId] = Certificate({
             ipfsHash: ipfsHash,
             revoked: false,
             validFrom: block.timestamp,
@@ -78,28 +85,34 @@ contract CertificateNFT is ERC721, ERC721URIStorage, Ownable {
     }
 
     function revokeCertificate(uint256 tokenId, string memory reason) public onlyOwner {
-        require(_ownerOf(tokenId) != address(0), "Certificate does not exist");
-        require(!_certificates[tokenId].revoked, "Certificate already revoked");
 
-        _certificates[tokenId].revoked = true;
-        _certificates[tokenId].revokeReason = reason;
+        require(_ownerOf(tokenId) != address(0), "Certificate does not exist");
+        require(!certificates[tokenId].revoked, "Already revoked");
+
+        certificates[tokenId].revoked = true;
+        certificates[tokenId].revokeReason = reason;
 
         emit CertificateRevoked(tokenId, reason);
     }
 
-    function getCertificate(uint256 tokenId) public view returns (
-        string memory ipfsHash,
-        bool revoked,
-        uint256 validFrom,
-        uint256 validUntil,
-        string memory holderName,
-        string memory courseName,
-        string memory revokeReason,
-        address owner
-    ) {
+    function getCertificate(uint256 tokenId)
+        public
+        view
+        returns (
+            string memory ipfsHash,
+            bool revoked,
+            uint256 validFrom,
+            uint256 validUntil,
+            string memory holderName,
+            string memory courseName,
+            string memory revokeReason,
+            address ownerAddress
+        )
+    {
         require(_ownerOf(tokenId) != address(0), "Certificate does not exist");
 
-        Certificate memory cert = _certificates[tokenId];
+        Certificate memory cert = certificates[tokenId];
+
         return (
             cert.ipfsHash,
             cert.revoked,
@@ -113,21 +126,26 @@ contract CertificateNFT is ERC721, ERC721URIStorage, Ownable {
     }
 
     function isValid(uint256 tokenId) public view returns (bool) {
+
         if (_ownerOf(tokenId) == address(0)) {
             return false;
         }
 
-        Certificate memory cert = _certificates[tokenId];
+        Certificate memory cert = certificates[tokenId];
 
         if (cert.revoked) {
             return false;
         }
 
-        if (cert.validUntil > 0 && block.timestamp > cert.validUntil) {
+        if (cert.validUntil != 0 && block.timestamp > cert.validUntil) {
             return false;
         }
 
         return true;
+    }
+
+    function getTotalMinted() public view returns (uint256) {
+        return _tokenIdCounter - 1;
     }
 
     function tokenURI(uint256 tokenId)
@@ -146,9 +164,5 @@ contract CertificateNFT is ERC721, ERC721URIStorage, Ownable {
         returns (bool)
     {
         return super.supportsInterface(interfaceId);
-    }
-
-    function getTotalMinted() public view returns (uint256) {
-        return _tokenIdCounter - 1;
     }
 }

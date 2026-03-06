@@ -16,13 +16,22 @@ function getNetworkConfig() {
 }
 
 function getContractABI() {
-  const abiPath = process.env.NFT_CONTRACT_ABI_PATH || path.resolve(__dirname, '../../abi/CertificateNFT.json');
+  const abiPath = path.resolve(__dirname, '../../abi/CertificateNFT.json');
   try {
-    const abiFile = JSON.parse(fs.readFileSync(abiPath, 'utf-8'));
-    return abiFile.abi || abiFile;
+    if (fs.existsSync(abiPath)) {
+      const abiFile = JSON.parse(fs.readFileSync(abiPath, 'utf-8'));
+      return abiFile.abi || abiFile;
+    }
+    // Fallback to the standard Hardhat path if requested by user
+    const hardhatPath = path.resolve(__dirname, '../../../artifacts/contracts/CertificateNFT.sol/CertificateNFT.json');
+    if (fs.existsSync(hardhatPath)) {
+      const abiFile = JSON.parse(fs.readFileSync(hardhatPath, 'utf-8'));
+      return abiFile.abi || abiFile;
+    }
+    throw new Error('ABI file not found');
   } catch (error) {
-    console.warn('NFT ABI not found, trying legacy ABI path');
-    const legacyPath = process.env.CONTRACT_ABI_JSON_PATH || path.resolve(__dirname, '../../abi/Certificate.json');
+    console.error('Error loading ABI:', error.message);
+    const legacyPath = path.resolve(__dirname, '../../abi/Certificate.json');
     const abiFile = JSON.parse(fs.readFileSync(legacyPath, 'utf-8'));
     return abiFile.abi || abiFile;
   }
@@ -59,71 +68,78 @@ export async function mintCertificateNFT(studentAddress, ipfsHash, holderName, c
   try {
     const contract = getSignerContract();
 
-    // If no student address provided, use a default or the contract owner
-    const recipientAddress = studentAddress || process.env.DEFAULT_RECIPIENT_ADDRESS || '0x0000000000000000000000000000000000000000';
+    // Validate recipient wallet
+    if (!studentAddress || !ethers.isAddress(studentAddress)) {
+      throw new Error("Invalid student wallet address");
+    }
 
-    console.log('Minting NFT Certificate:');
-    console.log('  Recipient:', recipientAddress);
-    console.log('  IPFS Hash:', ipfsHash);
-    console.log('  Holder Name:', holderName);
-    console.log('  Course Name:', courseName);
-    console.log('  Valid Until:', validUntil);
+    // Validate IPFS hash
+    if (!ipfsHash || ipfsHash.trim() === "") {
+      throw new Error("IPFS hash is required to mint certificate NFT");
+    }
+
+    console.log("Minting NFT Certificate to:", studentAddress);
+
+    // Ensure validUntil is a Unix timestamp
+    const expiry =
+      typeof validUntil === "number"
+        ? validUntil
+        : Math.floor(new Date(validUntil).getTime() / 1000);
 
     const tx = await contract.mintCertificate(
-      recipientAddress,
-      ipfsHash || '',
+      studentAddress,
+      ipfsHash,
       holderName,
       courseName,
-      validUntil
+      expiry
     );
 
-    console.log('Transaction sent:', tx.hash);
-    const receipt = await tx.wait();
-    console.log('Transaction confirmed in block:', receipt.blockNumber);
+    console.log("Transaction sent:", tx.hash);
 
-    // Extract tokenId from event logs
+    const receipt = await tx.wait();
+
+    if (receipt.status === 0) {
+      throw new Error("Transaction failed on-chain");
+    }
+
+    // Extract tokenId from logs
     let tokenId = null;
+
     for (const log of receipt.logs) {
       try {
         const parsed = contract.interface.parseLog(log);
-        if (parsed && parsed.name === 'CertificateMinted') {
+
+        if (parsed.name === "CertificateMinted") {
           tokenId = parsed.args.tokenId.toString();
-          console.log('NFT Token ID:', tokenId);
           break;
         }
-      } catch (e) {
-        // Skip logs that can't be parsed
-      }
+
+        if (parsed.name === "Transfer") {
+          tokenId = parsed.args.tokenId.toString();
+        }
+
+      } catch (e) {}
     }
 
-    // Fallback: try to get tokenId from Transfer event
     if (!tokenId) {
-      for (const log of receipt.logs) {
-        try {
-          const parsed = contract.interface.parseLog(log);
-          if (parsed && parsed.name === 'Transfer') {
-            tokenId = parsed.args.tokenId.toString();
-            console.log('NFT Token ID (from Transfer):', tokenId);
-            break;
-          }
-        } catch (e) {
-          // Skip logs that can't be parsed
-        }
-      }
+      throw new Error("Unable to determine tokenId from transaction logs");
     }
 
     return {
-      hash: receipt.hash || tx.hash,
+      success: true,
+      tokenId,
+      transactionHash: receipt.hash,
       blockNumber: receipt.blockNumber,
-      gasUsed: receipt.gasUsed.toString(),
-      tokenId: tokenId,
-      contractAddress: getNetworkConfig().contractAddress
+      contractAddress: await contract.getAddress()
     };
+
   } catch (e) {
-    console.error('Mint NFT certificate error:', e.message);
-    console.error('Error code:', e.code);
-    console.error('Full error:', e);
-    return null;
+    console.error("CRITICAL: Mint NFT failure:", e.message);
+
+    return {
+      success: false,
+      error: e.message
+    };
   }
 }
 
@@ -189,27 +205,35 @@ export async function revokeNFTOnChain(tokenId, reason) {
 }
 
 // Legacy verify function - now checks by tokenId if available
+// Unified verification function
 export async function verifyOnChain(certificateIdOrTokenId) {
-  // If it's a number, treat as tokenId
-  const tokenIdNum = parseInt(certificateIdOrTokenId);
-  if (!isNaN(tokenIdNum) && tokenIdNum > 0) {
-    const result = await verifyNFTOnChain(tokenIdNum);
-    return result.valid;
-  }
 
-  // Legacy: Try to verify by certificate hash (for backwards compatibility)
   const contract = getContract();
   if (!contract) {
-    console.warn('Blockchain contract not available, skipping blockchain verification');
-    return true;
+    console.warn('Blockchain contract not available');
+    return false;
   }
+
   try {
-    const certIdBytes32 = ethers.keccak256(ethers.toUtf8Bytes(certificateIdOrTokenId));
-    const result = await contract.isValid(certIdBytes32);
-    return Boolean(result);
-  } catch (e) {
-    // If legacy method fails, try NFT method
-    console.warn('Legacy verification failed, certificate may be NFT-based');
+
+    // If numeric → treat as NFT tokenId
+    const tokenIdNum = Number(certificateIdOrTokenId);
+
+    if (!isNaN(tokenIdNum) && tokenIdNum > 0) {
+      const isValid = await contract.isValid(tokenIdNum);
+      return Boolean(isValid);
+    }
+
+    // If not numeric → cannot verify with NFT contract
+    console.warn(
+      'Certificate verification requires tokenId. Provided value is not numeric:',
+      certificateIdOrTokenId
+    );
+
+    return false;
+
+  } catch (error) {
+    console.error('Blockchain verification failed:', error.message);
     return false;
   }
 }

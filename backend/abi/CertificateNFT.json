@@ -184,6 +184,25 @@
       "anonymous": false,
       "inputs": [
         {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "_fromTokenId",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "_toTokenId",
+          "type": "uint256"
+        }
+      ],
+      "name": "BatchMetadataUpdate",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
           "indexed": true,
           "internalType": "uint256",
           "name": "tokenId",
@@ -246,6 +265,19 @@
         }
       ],
       "name": "CertificateRevoked",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "_tokenId",
+          "type": "uint256"
+        }
+      ],
+      "name": "MetadataUpdate",
       "type": "event"
     },
     {
@@ -395,7 +427,7 @@
         },
         {
           "internalType": "address",
-          "name": "owner",
+          "name": "ownerAddress",
           "type": "address"
         }
       ],
@@ -724,6 +756,7 @@
       "type": "function"
     }
   ],
-  "contractName": "CertificateNFT",
-  "note": "Deploy with: npm run deploy:nft"
+  "contractAddress": "0x8A87fA2948Cf82d8BAF1b60baEe701ae6934e164",
+  "network": "sepolia",
+  "deployedAt": "2026-03-04T19:00:02.479Z"
 }

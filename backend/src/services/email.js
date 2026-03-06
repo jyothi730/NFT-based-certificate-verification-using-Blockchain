@@ -59,10 +59,16 @@ export function getTransporter() {
   return transporter;
 }
 
-export async function sendCertificateEmail(toEmail, subject, html) {
+export async function sendCertificateEmail(toEmail, subject, html, attachments = []) {
   try {
     const from = process.env.EMAIL_FROM || 'CertVerify System <nashtychitti@gmail.com>';
-    const tx = await getTransporter().sendMail({ from, to: toEmail, subject, html });
+    const tx = await getTransporter().sendMail({ 
+      from, 
+      to: toEmail, 
+      subject, 
+      html,
+      attachments 
+    });
     console.log('✅ Email sent successfully:', tx.messageId);
     return tx;
   } catch (error) {

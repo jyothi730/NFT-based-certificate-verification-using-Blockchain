@@ -36,9 +36,8 @@ app.use(helmet());
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true }));
 
-const frontendOrigin = process.env.FRONTEND_ORIGIN || 'http://localhost:5173';
 app.use(cors({
-  origin: frontendOrigin,
+  origin: true,
   credentials: true,
 }));
 
@@ -135,7 +134,7 @@ async function start() {
       console.log('Server started successfully');
       console.log(`Listening on port ${PORT}`);
       console.log(`Environment: ${process.env.NODE_ENV || 'development'}`);
-      console.log(`Frontend: ${frontendOrigin}`);
+      console.log(`Frontend: ${process.env.FRONTEND_ORIGIN || 'http://localhost:5000'}`);
     });
   } catch (err) {
     console.error('Failed to start server:', err.message);

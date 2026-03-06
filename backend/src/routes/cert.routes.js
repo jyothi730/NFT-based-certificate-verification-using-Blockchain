@@ -89,28 +89,52 @@ router.post('/issue', authenticate, authorize(USER_ROLES.ISSUER, USER_ROLES.ADMI
     if (exists) return res.status(409).json({ message: 'Certificate ID already exists' });
 
     // Pin to IPFS
-    let pinned = { cid: null, url: null };
-    try {
-      pinned = await pinJSON(`cert-${input.certificateId}`, {
-        certificateId: input.certificateId,
-        recipientName: input.recipientName,
-        courseName: input.courseName,
-        issuedOn: input.issuedOn,
-        metadata: input.metadata || {},
-      });
-    } catch(e) {
-      console.error("IPFS pin failed:", e.message);
-    }
+    // Pin certificate metadata to IPFS
+let pinned = { cid: null, url: null };
 
-    // Create certificate in database
-    const cert = await Certificate.create({
-      ...input,
-      issuer: req.currentUser._id,
-      verificationToken,
-      metadata: { ...(input.metadata || {}), ipfs: pinned },
-      ipfsHash: pinned.cid,
-    });
+try {
 
+  const metadata = {
+    certificateId: input.certificateId,
+    recipientName: input.recipientName,
+    courseName: input.courseName,
+    issuedOn: input.issuedOn,
+    issuer: req.currentUser._id.toString(),
+    metadata: input.metadata || {}
+  };
+
+  pinned = await pinJSON(`cert-${input.certificateId}`, metadata);
+
+  if (!pinned.cid) {
+    throw new Error("IPFS pinning failed");
+  }
+
+} catch (err) {
+
+  console.error("IPFS error:", err.message);
+
+  return res.status(500).json({
+    message: "Failed to store certificate metadata on IPFS"
+  });
+}
+
+
+// Create certificate in database
+const cert = await Certificate.create({
+  certificateId: input.certificateId,
+  recipientName: input.recipientName,
+  recipientEmail: input.recipientEmail,
+  courseName: input.courseName,
+  issuedOn: input.issuedOn,
+  validUntil: input.validUntil,
+  issuer: req.currentUser._id,
+
+  verificationToken,
+
+  metadata: input.metadata || {},
+
+  ipfsHash: pinned.cid   // SINGLE SOURCE OF TRUTH
+});
     // Mint NFT on blockchain
     let blockchainResult = null;
     const validUntilTimestamp = input.validUntil ? Math.floor(new Date(input.validUntil).getTime() / 1000) : 0;
@@ -118,12 +142,12 @@ router.post('/issue', authenticate, authorize(USER_ROLES.ISSUER, USER_ROLES.ADMI
     // Use recipient wallet address if provided, otherwise use a default
     const recipientWallet = input.recipientWalletAddress || process.env.DEFAULT_RECIPIENT_ADDRESS;
 
+    if (!recipientWallet) {
+      console.warn('WARNING: No recipient wallet address provided and no DEFAULT_RECIPIENT_ADDRESS set.');
+    }
+
     console.log('Minting NFT Certificate:');
-    console.log('  Recipient Name:', input.recipientName);
-    console.log('  Course Name:', input.courseName);
-    console.log('  Valid Until (timestamp):', validUntilTimestamp);
-    console.log('  IPFS Hash:', pinned.cid || 'EMPTY');
-    console.log('  Recipient Wallet:', recipientWallet || 'Default');
+    console.log('  Recipient Wallet:', recipientWallet || 'NONE');
 
     blockchainResult = await mintCertificateNFT(
       recipientWallet,
@@ -133,15 +157,16 @@ router.post('/issue', authenticate, authorize(USER_ROLES.ISSUER, USER_ROLES.ADMI
       validUntilTimestamp
     );
 
-    if (blockchainResult) {
-      cert.blockchainTxHash = blockchainResult.hash;
+    if (blockchainResult && blockchainResult.success) {
+      cert.blockchainTxHash = blockchainResult.transactionHash || blockchainResult.hash;
       cert.blockchainBlockNumber = blockchainResult.blockNumber;
-      cert.blockchainGasUsed = blockchainResult.gasUsed;
       cert.tokenId = blockchainResult.tokenId;
       cert.contractAddress = blockchainResult.contractAddress;
       cert.nftMinted = true;
       await cert.save();
       console.log('NFT minted successfully. Token ID:', blockchainResult.tokenId);
+    } else {
+      console.error('NFT Minting failed or returned no result');
     }
 
     const frontendOrigin = process.env.FRONTEND_ORIGIN || 'http://localhost:5173';
@@ -150,7 +175,15 @@ router.post('/issue', authenticate, authorize(USER_ROLES.ISSUER, USER_ROLES.ADMI
       : `${frontendOrigin}/verify?token=${verificationToken}`;
 
     // Generate QR with token ID if available
-    const qr = await generateCertificateQr(cert, verificationToken, frontendOrigin);
+    const qrDataUrl = await generateCertificateQr(cert, verificationToken, frontendOrigin);
+    
+    // Extract base64 from data URL for email attachment
+    const base64QR = qrDataUrl.split(',')[1];
+    const qrAttachment = {
+      filename: 'certificate-qr.png',
+      content: Buffer.from(base64QR, 'base64'),
+      cid: 'qrcode'
+    };
 
     // Generate student hash
     const studentHash = generateStudentHash(input);
@@ -192,7 +225,7 @@ router.post('/issue', authenticate, authorize(USER_ROLES.ISSUER, USER_ROLES.ADMI
           <div style="background: #f8f9fa; padding: 20px; border-radius: 8px; margin: 20px 0; text-align: center;">
             <h4 style="color: #495057; margin-top: 0;">QR Code for Verification</h4>
             <p style="color: #6c757d; margin-bottom: 15px;">Scan this QR code to verify the certificate:</p>
-            <img src="${qr}" alt="Certificate QR Code" style="max-width: 200px; height: auto; border: 2px solid #dee2e6; border-radius: 8px;">
+            <img src="cid:qrcode" alt="Certificate QR Code" style="max-width: 200px; height: auto; border: 2px solid #dee2e6; border-radius: 8px;">
           </div>
 
           <div style="text-align: center; margin: 30px 0;">
@@ -220,7 +253,8 @@ router.post('/issue', authenticate, authorize(USER_ROLES.ISSUER, USER_ROLES.ADMI
       sendCertificateEmail(
         input.recipientEmail,
         `Your ${input.courseName} Certificate is Ready!`,
-        emailHtml
+        emailHtml,
+        [qrAttachment]
       ).catch((error) => {
         console.error('Failed to send email:', error.message);
       });
@@ -228,7 +262,7 @@ router.post('/issue', authenticate, authorize(USER_ROLES.ISSUER, USER_ROLES.ADMI
 
     res.status(201).json({
       certificate: cert,
-      qr,
+      qr: qrDataUrl,
       verifyUrl,
       studentHash,
       ipfsHash: pinned.cid,
@@ -290,7 +324,7 @@ router.get('/verify', async (req, res, next) => {
       nftData,
       tokenId: cert.tokenId,
       contractAddress: cert.contractAddress,
-      ipfsHash: cert.ipfsHash || cert.metadata?.ipfs?.cid || null
+      ipfsHash: cert.ipfsHash || cert.ipfsHash || null
     });
   } catch (err) {
     next(err);
@@ -343,7 +377,7 @@ router.get('/verify/by-token-id/:tokenId', async (req, res, next) => {
       tokenId: cert.tokenId,
       contractAddress: cert.contractAddress,
       blockchainVerification: onChainValid,
-      ipfsHash: cert.ipfsHash || cert.metadata?.ipfs?.cid || null
+      ipfsHash: cert.ipfsHash || cert.ipfsHash || null
     });
   } catch (err) {
     next(err);
@@ -389,7 +423,7 @@ router.get('/verify/by-id/:certificateId', async (req, res, next) => {
       tokenId: cert.tokenId,
       contractAddress: cert.contractAddress,
       blockchainVerification: onChainValid,
-      ipfsHash: cert.ipfsHash || cert.metadata?.ipfs?.cid || null
+      ipfsHash: cert.ipfsHash || cert.ipfsHash || null
     });
   } catch (err) {
     next(err);
@@ -407,7 +441,7 @@ router.post('/verify/hash', async (req, res, next) => {
     const cert = await Certificate.findOne({ certificateId });
     if (!cert) return res.status(404).json({ isValid: false, message: 'Certificate not found' });
 
-    const storedHash = cert.metadata?.ipfs?.cid;
+    const storedHash = cert.ipfsHash;
     const hashMatch = storedHash === providedHash;
 
     let onChainValid = false;
@@ -453,7 +487,7 @@ router.post('/verify/qr', async (req, res, next) => {
       const cert = await Certificate.findOne({ certificateId: parsedData.certificateId });
       if (!cert) return res.status(404).json({ isValid: false, message: 'Certificate not found' });
 
-      const hashMatch = cert.metadata?.ipfs?.cid === parsedData.hash;
+      const hashMatch = cert.ipfsHash === parsedData.hash;
 
       let onChainValid = false;
       let nftData = null;

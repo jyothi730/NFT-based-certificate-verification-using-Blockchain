@@ -2,6 +2,7 @@ import express from 'express';
 import { z } from 'zod';
 import { authenticate, authorize } from '../middleware/auth.js';
 import { USER_ROLES, User } from '../models/User.js';
+import { Certificate } from '../models/Certificate.js';
 
 const router = express.Router();
 
@@ -68,6 +69,26 @@ router.delete('/users/:id', async (req, res, next) => {
   }
 });
 
+
+router.get('/stats', async (req, res, next) => {
+  try {
+    const totalCertificates = await Certificate.countDocuments();
+    const totalIssuers = await User.countDocuments({ role: USER_ROLES.ISSUER });
+    const pendingIssuers = await User.countDocuments({ role: USER_ROLES.ISSUER, approvalStatus: 'pending' });
+    
+    const stats = {
+      totalCertificates,
+      totalIssuers,
+      pendingIssuers,
+      totalVerified: totalCertificates, // Fallback
+      nftsMinted: await Certificate.countDocuments({ tokenId: { $exists: true, $ne: null } })
+    };
+    
+    res.json({ stats });
+  } catch (err) {
+    next(err);
+  }
+});
 
 export default router;
 

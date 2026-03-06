@@ -27,7 +27,3 @@ export async function pinJSON(name, json) {
     return { cid: null, url: null };
   }
 }
-
-
-
-
