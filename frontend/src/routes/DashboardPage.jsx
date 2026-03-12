@@ -79,11 +79,19 @@ export default function DashboardPage() {
 
       // Fire-and-forget email notification; failure shouldn't block UI.
       try {
+        const certificateId = `CERT-${String(tokenId).padStart(3, '0')}`
+        const issuedOn = new Date().toISOString()
         await NotifyApi.sendIssueEmail({
           studentEmail,
           studentWallet,
           tokenId,
           verifyUrl,
+          studentName,
+          courseName,
+          certificateId,
+          issuedOn,
+          expiryDate,
+          qrDataUrl,
           file: certFile,
         })
       } catch (emailErr) {

@@ -25,12 +25,30 @@ export const CertApi = {
 };
 
 export const NotifyApi = {
-  async sendIssueEmail({ studentEmail, studentWallet, tokenId, verifyUrl, file }) {
+  async sendIssueEmail({
+    studentEmail,
+    studentWallet,
+    tokenId,
+    verifyUrl,
+    studentName,
+    courseName,
+    certificateId,
+    issuedOn,
+    expiryDate,
+    qrDataUrl,
+    file,
+  }) {
     const formData = new FormData();
     formData.append('studentEmail', studentEmail);
     if (studentWallet) formData.append('studentWallet', studentWallet);
     formData.append('tokenId', tokenId);
     formData.append('verifyUrl', verifyUrl);
+    if (studentName) formData.append('studentName', studentName);
+    if (courseName) formData.append('courseName', courseName);
+    if (certificateId) formData.append('certificateId', certificateId);
+    if (issuedOn) formData.append('issuedOn', issuedOn);
+    if (expiryDate) formData.append('expiryDate', expiryDate);
+    if (qrDataUrl) formData.append('qrDataUrl', qrDataUrl);
     if (file) {
       formData.append('file', file);
     }
