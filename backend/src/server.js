@@ -8,6 +8,7 @@ import { fileURLToPath } from 'url';
 import certRoutes from './routes/cert.routes.js';
 import ipfsRoutes from './routes/ipfs.routes.js';
 import authRoutes from './routes/auth.routes.js';
+import notifyRoutes from './routes/notify.routes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -30,6 +31,7 @@ app.get('/health', (req, res) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/cert', certRoutes);
 app.use('/api/ipfs', ipfsRoutes);
+app.use('/api/notify', notifyRoutes);
 
 app.use((req, res) => {
   res.status(404).json({ success: false, message: `Route ${req.method} ${req.originalUrl} not found` });

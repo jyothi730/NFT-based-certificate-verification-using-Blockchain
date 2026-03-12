@@ -24,6 +24,23 @@ export const CertApi = {
   },
 };
 
+export const NotifyApi = {
+  async sendIssueEmail({ studentEmail, studentWallet, tokenId, verifyUrl, file }) {
+    const formData = new FormData();
+    formData.append('studentEmail', studentEmail);
+    if (studentWallet) formData.append('studentWallet', studentWallet);
+    formData.append('tokenId', tokenId);
+    formData.append('verifyUrl', verifyUrl);
+    if (file) {
+      formData.append('file', file);
+    }
+    const { data } = await api.post('/api/notify/issue-email', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return data;
+  },
+};
+
 export async function ipfsUploadFile(file) {
   const formData = new FormData();
   formData.append('file', file);

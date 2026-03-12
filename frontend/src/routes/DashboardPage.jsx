@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { ethers } from 'ethers'
 import useAuth from '../state/useAuth.js'
 import useWallet from '../state/useWallet.js'
-import { ipfsUploadFile } from '../lib/api.js'
+import { ipfsUploadFile, NotifyApi } from '../lib/api.js'
 import { sha256Hex } from '../lib/hash.js'
 import { issueCertificateTx, revokeCertificateTx, hashToBytes32 } from '../lib/contract.js'
 import QRCode from 'qrcode'
@@ -47,6 +47,7 @@ export default function DashboardPage() {
     setResult(null)
     try {
       if (!certFile) throw new Error('Please select a certificate file')
+      if (!studentEmail) throw new Error('Please enter a student email')
       if (!studentWallet || !ethers.isAddress(studentWallet)) throw new Error('Please enter a valid student wallet address')
       await switchToSepolia()
       const hashHex = await sha256Hex(certFile)
@@ -61,6 +62,19 @@ export default function DashboardPage() {
       const verifyUrl = `${origin}/verify?tokenId=${tokenId}`
       const qrDataUrl = await QRCode.toDataURL(verifyUrl, { errorCorrectionLevel: 'H', margin: 2, width: 280 })
       setResult({ tokenId, verifyUrl, qrDataUrl, cid })
+
+      // Fire-and-forget email notification; failure shouldn't block UI.
+      try {
+        await NotifyApi.sendIssueEmail({
+          studentEmail,
+          studentWallet,
+          tokenId,
+          verifyUrl,
+          file: certFile,
+        })
+      } catch (emailErr) {
+        console.warn('Failed to send certificate email:', emailErr?.message || emailErr)
+      }
     } catch (err) {
       setError(err.message || 'Failed to issue certificate')
     } finally {
