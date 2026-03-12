@@ -96,7 +96,15 @@ export async function isValidTokenId(tokenId, provider) {
   }
 }
 
-export async function issueCertificateTx(signer, studentAddress, certificateHashBytes32, ipfsCID) {
+export async function issueCertificateTx(
+  signer,
+  studentAddress,
+  certificateHashBytes32,
+  ipfsCID,
+  studentName,
+  courseName,
+  validUntil,
+) {
   const { abi, address } = await getContractConfig();
   if (!address) throw new Error('Contract not configured');
   const contract = new ethers.Contract(address, abi, signer);
@@ -106,13 +114,15 @@ export async function issueCertificateTx(signer, studentAddress, certificateHash
     tx = await contract.issueCertificate(studentAddress, certificateHashBytes32, ipfsCID);
   } else if (typeof contract.mintCertificate === 'function') {
     // Newer NFT contract: student, ipfsHash, holderName, courseName, validUntil
-    // We don't yet collect name/course/expiry in the UI here, so pass empty values and no expiry.
+    const safeName = studentName || '';
+    const safeCourse = courseName || '';
+    const safeValidUntil = Number(validUntil || 0);
     tx = await contract.mintCertificate(
       studentAddress,
       ipfsCID,
-      '',
-      '',
-      0,
+      safeName,
+      safeCourse,
+      safeValidUntil,
     );
   } else {
     throw new Error('Contract does not support issuing certificates');
