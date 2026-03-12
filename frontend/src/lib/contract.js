@@ -25,52 +25,50 @@ export async function getCertificateByTokenId(tokenId, provider) {
   try {
     const raw = await contract.getCertificate(tokenId);
 
-    // Ethers v6 Result object supports named + indexed access.
-    // We normalize fields so the frontend can work with multiple ABI shapes.
+    // Normalize fields to support both older and newer ABIs.
     const certificateHash =
       raw.certificateHash ??
       raw.hash ??
-      raw[0] ??
       null;
 
     const ipfsCID =
       raw.ipfsCID ??
       raw.ipfsHash ??
-      raw[1] ??
+      raw[0] ??
       null;
 
     const revoked =
       typeof raw.revoked === 'boolean'
         ? raw.revoked
-        : Boolean(raw[2]);
+        : Boolean(raw[1]);
 
     const validFrom =
       raw.validFrom ??
       raw.issuedAt ??
       raw.issueDate ??
-      raw[3] ??
+      raw[2] ??
       0;
 
     const validUntil =
       raw.validUntil ??
       raw.expiry ??
       raw.expiresAt ??
-      raw[4] ??
+      raw[3] ??
       0;
 
     const student =
       raw.holderName ??
       raw.studentName ??
       raw.student ??
-      raw.ownerAddress ??
-      raw[5] ??
+      raw[4] ??
       null;
 
     const issuer =
       raw.institutionName ??
       raw.issuerName ??
       raw.issuer ??
-      raw[6] ??
+      raw.ownerAddress ??
+      raw[7] ??
       null;
 
     return {
@@ -102,7 +100,23 @@ export async function issueCertificateTx(signer, studentAddress, certificateHash
   const { abi, address } = await getContractConfig();
   if (!address) throw new Error('Contract not configured');
   const contract = new ethers.Contract(address, abi, signer);
-  const tx = await contract.issueCertificate(studentAddress, certificateHashBytes32, ipfsCID);
+  let tx;
+  if (typeof contract.issueCertificate === 'function') {
+    // Legacy contract: student, hash, cid
+    tx = await contract.issueCertificate(studentAddress, certificateHashBytes32, ipfsCID);
+  } else if (typeof contract.mintCertificate === 'function') {
+    // Newer NFT contract: student, ipfsHash, holderName, courseName, validUntil
+    // We don't yet collect name/course/expiry in the UI here, so pass empty values and no expiry.
+    tx = await contract.mintCertificate(
+      studentAddress,
+      ipfsCID,
+      '',
+      '',
+      0,
+    );
+  } else {
+    throw new Error('Contract does not support issuing certificates');
+  }
   const receipt = await tx.wait();
   const tokenId = receipt?.logs?.length
     ? (() => {

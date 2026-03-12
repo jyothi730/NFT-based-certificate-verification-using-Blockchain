@@ -48,31 +48,35 @@ export default function VerifyPage() {
         })
         return
       }
-      let hashMatch = false
-      try {
-        const url = `${IPFS_GATEWAY}/${cert.ipfsCID}`
-        const res = await fetch(url)
-        if (!res.ok) throw new Error('IPFS fetch failed')
-        const blob = await res.blob()
-        const computedHex = await sha256Hex(blob)
-        const computedBytes32 = hashToBytes32(computedHex)
-        let onChainHash = cert.certificateHash
-        if (onChainHash != null && typeof onChainHash !== 'string') onChainHash = '0x' + BigInt(onChainHash).toString(16).padStart(64, '0')
-        if (typeof onChainHash === 'string' && !onChainHash.startsWith('0x')) onChainHash = '0x' + onChainHash
-        hashMatch = (computedBytes32.toLowerCase() === String(onChainHash).toLowerCase())
-      } catch (e) {
-        console.warn('IPFS/hash check:', e.message)
-      }
-      if (!hashMatch) {
-        setResult({
-          status: 'INVALID',
-          message: 'Certificate file hash does not match blockchain record',
-          tokenId: id,
-          student: cert.student,
-          issuer: cert.issuer,
-          issueDate: cert.issueDate,
-        })
-        return
+      // If the on-chain contract does not store a certificate hash, skip hash verification.
+      let hashMatch = true
+      if (cert.certificateHash) {
+        hashMatch = false
+        try {
+          const url = `${IPFS_GATEWAY}/${cert.ipfsCID}`
+          const res = await fetch(url)
+          if (!res.ok) throw new Error('IPFS fetch failed')
+          const blob = await res.blob()
+          const computedHex = await sha256Hex(blob)
+          const computedBytes32 = hashToBytes32(computedHex)
+          let onChainHash = cert.certificateHash
+          if (onChainHash != null && typeof onChainHash !== 'string') onChainHash = '0x' + BigInt(onChainHash).toString(16).padStart(64, '0')
+          if (typeof onChainHash === 'string' && !onChainHash.startsWith('0x')) onChainHash = '0x' + onChainHash
+          hashMatch = (computedBytes32.toLowerCase() === String(onChainHash).toLowerCase())
+        } catch (e) {
+          console.warn('IPFS/hash check:', e.message)
+        }
+        if (!hashMatch) {
+          setResult({
+            status: 'INVALID',
+            message: 'Certificate file hash does not match blockchain record',
+            tokenId: id,
+            student: cert.student,
+            issuer: cert.issuer,
+            issueDate: cert.issueDate,
+          })
+          return
+        }
       }
       setResult({
         status: isExpired ? 'EXPIRED' : 'VALID',
