@@ -23,13 +23,63 @@ export async function getCertificateByTokenId(tokenId, provider) {
   if (!address || !ethers.isAddress(address)) return null;
   const contract = new ethers.Contract(address, abi, provider);
   try {
-    const [certificateHash, ipfsCID, student, issuer, issueDate, revoked] = await contract.getCertificate(tokenId);
+    const raw = await contract.getCertificate(tokenId);
+
+    // Ethers v6 Result object supports named + indexed access.
+    // We normalize fields so the frontend can work with multiple ABI shapes.
+    const certificateHash =
+      raw.certificateHash ??
+      raw.hash ??
+      raw[0] ??
+      null;
+
+    const ipfsCID =
+      raw.ipfsCID ??
+      raw.ipfsHash ??
+      raw[1] ??
+      null;
+
+    const revoked =
+      typeof raw.revoked === 'boolean'
+        ? raw.revoked
+        : Boolean(raw[2]);
+
+    const validFrom =
+      raw.validFrom ??
+      raw.issuedAt ??
+      raw.issueDate ??
+      raw[3] ??
+      0;
+
+    const validUntil =
+      raw.validUntil ??
+      raw.expiry ??
+      raw.expiresAt ??
+      raw[4] ??
+      0;
+
+    const student =
+      raw.holderName ??
+      raw.studentName ??
+      raw.student ??
+      raw.ownerAddress ??
+      raw[5] ??
+      null;
+
+    const issuer =
+      raw.institutionName ??
+      raw.issuerName ??
+      raw.issuer ??
+      raw[6] ??
+      null;
+
     return {
       certificateHash,
       ipfsCID,
       student,
       issuer,
-      issueDate: Number(issueDate),
+      issueDate: Number(validFrom || 0),
+      validUntil: Number(validUntil || 0),
       revoked,
     };
   } catch (e) {

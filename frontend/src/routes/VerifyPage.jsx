@@ -31,6 +31,10 @@ export default function VerifyPage() {
         setResult({ status: 'INVALID', message: 'Certificate not found on blockchain', tokenId: id })
         return
       }
+      const nowSeconds = Math.floor(Date.now() / 1000)
+      const hasExpiry = !!cert.validUntil && Number(cert.validUntil) > 0
+      const isExpired = hasExpiry && nowSeconds > Number(cert.validUntil)
+
       if (cert.revoked) {
         setResult({
           status: 'REVOKED',
@@ -71,14 +75,15 @@ export default function VerifyPage() {
         return
       }
       setResult({
-        status: 'VALID',
-        message: 'Certificate is valid',
+        status: isExpired ? 'EXPIRED' : 'VALID',
+        message: isExpired ? 'Certificate validity period has ended' : 'Certificate is valid',
         tokenId: id,
         certificateHash: cert.certificateHash,
         ipfsCID: cert.ipfsCID,
         student: cert.student,
         issuer: cert.issuer,
         issueDate: cert.issueDate,
+        validUntil: cert.validUntil,
         revoked: false,
       })
     } catch (err) {
@@ -160,20 +165,34 @@ export default function VerifyPage() {
           {result && (
             <div className="result-status">
               <div
-                className={`badge status ${result.status === 'VALID' ? 'valid' : result.status === 'REVOKED' ? 'revoked' : 'invalid'}`}
+                className={`badge status ${
+                  result.status === 'VALID'
+                    ? 'valid'
+                    : result.status === 'REVOKED'
+                    ? 'revoked'
+                    : result.status === 'EXPIRED'
+                    ? 'revoked'
+                    : 'invalid'
+                }`}
                 style={{ fontSize: 15, padding: '10px 18px', marginBottom: 14 }}
               >
                 {result.status}
               </div>
               <p style={{ marginBottom: 14, color: 'var(--text-muted)' }}>{result.message}</p>
               {result.student && (
-                <div style={{ marginBottom: 8 }}><strong>Student</strong> {result.student}</div>
+                <div style={{ marginBottom: 8 }}><strong>Student name</strong> {result.student}</div>
               )}
               {result.issuer && (
-                <div style={{ marginBottom: 8 }}><strong>Issuer</strong> {result.issuer}</div>
+                <div style={{ marginBottom: 8 }}><strong>Institution</strong> {result.issuer}</div>
               )}
               {result.issueDate != null && (
                 <div style={{ marginBottom: 8 }}><strong>Issue date</strong> {new Date(result.issueDate * 1000).toLocaleString()}</div>
+              )}
+              {result.validUntil != null && Number(result.validUntil) > 0 && (
+                <div style={{ marginBottom: 8 }}>
+                  <strong>Expiry date</strong>{' '}
+                  {new Date(Number(result.validUntil) * 1000).toLocaleString()}
+                </div>
               )}
               {result.revoked != null && (
                 <div style={{ marginBottom: 8 }}><strong>Revoked</strong> {result.revoked ? 'Yes' : 'No'}</div>
