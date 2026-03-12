@@ -184,7 +184,14 @@ export default function VerifyPage() {
               </div>
               <p style={{ marginBottom: 14, color: 'var(--text-muted)' }}>{result.message}</p>
               {result.student && (
-                <div style={{ marginBottom: 8 }}><strong>Student name</strong> {result.student}</div>
+                <div style={{ marginBottom: 8 }}>
+                  <strong>
+                    {/^0x[a-fA-F0-9]{40}$/.test(String(result.student))
+                      ? 'Student address'
+                      : 'Student name'}
+                  </strong>{' '}
+                  {result.student}
+                </div>
               )}
               {result.issuer && (
                 <div style={{ marginBottom: 8 }}><strong>Institution</strong> {result.issuer}</div>
