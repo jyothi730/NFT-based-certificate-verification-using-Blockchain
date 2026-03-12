@@ -14,6 +14,7 @@ export default function DashboardPage() {
   const navigate = useNavigate()
 
   const [studentWallet, setStudentWallet] = useState('')
+  const [studentEmail, setStudentEmail] = useState('')
   const [certFile, setCertFile] = useState(null)
   const [submitting, setSubmitting] = useState(false)
   const [result, setResult] = useState(null)
@@ -116,6 +117,16 @@ export default function DashboardPage() {
                 value={studentWallet}
                 onChange={(e) => setStudentWallet(e.target.value.trim())}
                 placeholder="0x..."
+                required
+              />
+            </div>
+            <div className="field">
+              <label>Student email</label>
+              <input
+                type="email"
+                value={studentEmail}
+                onChange={(e) => setStudentEmail(e.target.value.trim())}
+                placeholder="student@example.com"
                 required
               />
             </div>
