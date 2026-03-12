@@ -11,6 +11,7 @@ export default function AdminPage() {
   const navigate = useNavigate()
   const [issuerAddress, setIssuerAddress] = useState('')
   const [revokeAddress, setRevokeAddress] = useState('')
+  const [institutionName, setInstitutionName] = useState('')
   const [loading, setLoading] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
@@ -47,10 +48,12 @@ export default function AdminPage() {
       const provider = new ethers.BrowserProvider(window.ethereum)
       const signer = await provider.getSigner()
       const contract = new ethers.Contract(contractAddress, abi, signer)
+      // Institution name is currently not stored on-chain, but we keep it in UI for future use.
       const tx = await contract.authorizeIssuer(issuerAddress)
       await tx.wait()
       setMessage(`Issuer ${issuerAddress.slice(0, 10)}… authorized.`)
       setIssuerAddress('')
+      setInstitutionName('')
     } catch (err) {
       setError(err.message || 'Transaction failed')
     } finally {
@@ -96,16 +99,28 @@ export default function AdminPage() {
         <p style={{ color: 'var(--text-muted)', marginBottom: 14, fontSize: 14 }}>
           Add a wallet address as an authorized issuer. They will be able to issue certificates.
         </p>
-        <form onSubmit={handleAuthorize} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-          <input
-            value={issuerAddress}
-            onChange={(e) => setIssuerAddress(e.target.value.trim())}
-            placeholder="0x..."
-            style={{ flex: 1, minWidth: 200 }}
-          />
-          <button type="submit" className="btn secondary" disabled={loading}>
-            {loading ? <span className="loading-dots">…</span> : 'Authorize'}
-          </button>
+        <form onSubmit={handleAuthorize} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div className="field">
+            <label>Issuer address</label>
+            <input
+              value={issuerAddress}
+              onChange={(e) => setIssuerAddress(e.target.value.trim())}
+              placeholder="0x..."
+            />
+          </div>
+          <div className="field">
+            <label>Institution name</label>
+            <input
+              value={institutionName}
+              onChange={(e) => setInstitutionName(e.target.value)}
+              placeholder="e.g. XYZ University"
+            />
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <button type="submit" className="btn secondary" disabled={loading}>
+              {loading ? <span className="loading-dots">…</span> : 'Authorize'}
+            </button>
+          </div>
         </form>
       </div>
 
